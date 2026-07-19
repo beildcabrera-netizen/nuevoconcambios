@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: academy_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: academy_user
+      POSTGRES_PASSWORD: academy_pass
+      POSTGRES_DB: academy_db
+      TZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - academy_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academy_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Redis (BullMQ Queue & Cache)
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: academy_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - academy_network
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Backend API (NestJS)
+  # ============================================
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: academy_api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://academy_user:academy_pass@postgres:5432/academy_db?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      PORT: 3000
+      FRONTEND_URL: http://localhost:5173
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - academy_network
+    volumes:
+      - ./uploads:/app/uploads
+      - ./apps/api/src:/app/src
+      - ./packages/database/prisma:/app/packages/database/prisma
+
+  # ============================================
+  # Frontend Web (React + Vite)
+  # ============================================
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    container_name: academy_web
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:3000/api
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+    networks:
+      - academy_network
+    volumes:
+      - ./apps/web/src:/app/apps/web/src
+
+networks:
+  academy_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local

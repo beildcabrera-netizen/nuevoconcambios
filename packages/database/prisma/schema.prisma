@@ -1,0 +1,570 @@
+// ============================================
+// DATABASE CONFIGURATION
+// ============================================
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  ADMIN
+  RECEPCIONISTA
+  PROFESOR
+  PERSONAL
+  ALUMNO
+}
+
+enum PaymentType {
+  NONE
+  HOURLY
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  FIXED
+}
+
+enum PaymentBase {
+  ATTENDANCE_HOURS
+  FIXED_AMOUNT
+  MIXED
+}
+
+enum PlanType {
+  REGULAR
+  SPECIAL
+}
+
+enum PlanDuration {
+  MONTHLY
+  QUIMESTRAL
+  SEMESTRAL
+  INTENSIVE
+  SUMMER
+  PRIVATE
+  THERAPEUTIC
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  JUSTIFIED
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum FreezeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  ACTIVE
+  EXPIRED
+}
+
+enum DiscountStrategy {
+  ANTIQUITY
+  SIBLING
+  PROMOTION
+  BLACK_FRIDAY
+}
+
+enum LateArrivalPolicy {
+  NONE
+  PRORATE
+  BLOCK
+}
+
+enum EarlyDeparturePolicy {
+  NONE
+  PRORATE
+  BLOCK
+}
+
+enum ExtraHoursPolicy {
+  NONE
+  BLOCK_LIMIT
+  HOURS_LIMIT
+  FULL_PAYMENT
+}
+
+// ============================================
+// IAM MODULE - Usuarios y Roles
+// ============================================
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  // Configuración de asistencia por rol
+  attendanceEnabled     Boolean             @default(false)
+  lateArrivalPolicy     LateArrivalPolicy   @default(NONE)
+  earlyDeparturePolicy  EarlyDeparturePolicy @default(NONE)
+  extraHoursPolicy      ExtraHoursPolicy    @default(NONE)
+  graceMinutes          Int                 @default(0)
+  minHoursToPay         Float               @default(0)
+  maxExtraHours         Float               @default(0)
+  autoClockOut          Boolean             @default(false)
+  autoClockOutTime      DateTime?
+
+  // Permisos granulares (JSONB)
+  permissions Json?
+
+  users User[]
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model User {
+  id              String     @id @default(uuid())
+  ci              String     @unique // Cédula de identidad
+  firstName       String
+  lastName        String
+  email           String     @unique
+  phone           String?
+  password        String
+  barcode         String     @unique // CI o código único
+  avatar          String?
+  dateOfBirth     DateTime?
+  gender          String?
+  
+  roleId          String?
+  role            Role?      @relation(fields: [roleId], references: [id])
+  
+  // Configuración de pago individual
+  paymentType     PaymentType @default(NONE)
+  paymentBase     PaymentBase @default(ATTENDANCE_HOURS)
+  hourlyRate      Float?
+  fixedAmount     Float?
+  
+  // Estado
+  isActive        Boolean    @default(true)
+  hasSystemAccess Boolean    @default(false) // Solo asistencia o también sistema
+  
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deletedAt       DateTime?
+
+  // Relaciones
+  attendances          Attendance[]
+  timeBlocks           TimeBlock[]
+  academyEnrollments   AcademyEnrollment[]
+  academyPayments      AcademyPayment[]
+  createdShifts        AcademyShift[]     @relation("ShiftCreator")
+  closedShifts         AcademyShift[]     @relation("ShiftCloser")
+  operationalExpenses  OperationalExpense[]
+  studentProfile       AcademyStudent?
+
+  @@index([ci])
+  @@index([barcode])
+  @@index([email])
+  @@index([roleId])
+  @@index([deletedAt])
+}
+
+// ============================================
+// ACADEMY MODULE - Alumnos, Grupos, Planes
+// ============================================
+
+model AcademyPlan {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  type        PlanType      @default(REGULAR)
+  duration    PlanDuration
+  price       Float
+  durationDays Int
+  isActive    Boolean       @default(true)
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  deletedAt   DateTime?
+
+  enrollments AcademyEnrollment[]
+
+  @@index([type])
+  @@index([isActive])
+}
+
+model AcademyGroup {
+  id                String   @id @default(uuid())
+  name              String
+  scheduleStart     DateTime // Hora inicio (time solo, guardado como datetime)
+  scheduleEnd       DateTime // Hora fin
+  toleranceMinutes  Int      @default(10)
+  maxCapacity       Int
+  currentEnrollment Int      @default(0)
+  level             String?
+  daysOfWeek        Int[]    // [0,1,2,3,4,5,6] - Domingo a Sábado
+  
+  professorId       String?
+  professor         User?    @relation(fields: [professorId], references: [id])
+  
+  isActive          Boolean  @default(true)
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  deletedAt         DateTime?
+
+  enrollments       AcademyEnrollment[]
+  attendances       AcademyAttendance[]
+
+  @@index([level])
+  @@index([isActive])
+}
+
+model AcademyStudent {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id])
+  
+  guardianName      String
+  guardianPhone     String
+  guardianEmail     String?
+  emergencyContact  String?
+  emergencyPhone    String?
+  
+  medicalInfo       String?
+  allergies         String?
+  
+  antiquityDays     Int      @default(0) // Calculado desde primera inscripción
+  consecutiveAbsences Int    @default(0)
+  
+  isActive          Boolean  @default(true)
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  deletedAt         DateTime?
+
+  enrollments       AcademyEnrollment[]
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+model AcademyEnrollment {
+  id              String   @id @default(uuid())
+  studentId       String
+  student         AcademyStudent @relation(fields: [studentId], references: [id])
+  
+  planId          String
+  plan            AcademyPlan @relation(fields: [planId], references: [id])
+  
+  groupId         String?
+  group           AcademyGroup? @relation(fields: [groupId], references: [id])
+  
+  startDate       DateTime
+  endDate         DateTime
+  isActive        Boolean  @default(true)
+  
+  // Prorrateo por cambios
+  originalPrice   Float
+  discountApplied Float    @default(0)
+  finalPrice      Float
+  creditBalance   Float    @default(0) // Crédito por prorrateo
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  payments        AcademyPayment[]
+  freezes         AcademyFreeze[]
+  changes         AcademyEnrollmentChange[]
+
+  @@index([studentId])
+  @@index([groupId])
+  @@index([isActive])
+  @@index([endDate])
+}
+
+model AcademyEnrollmentChange {
+  id              String   @id @default(uuid())
+  enrollmentId    String
+  enrollment      AcademyEnrollment @relation(fields: [enrollmentId], references: [id])
+  
+  changeType      String   // GROUP, SCHEDULE, PLAN
+  fromGroupId     String?
+  toGroupId       String?
+  fromScheduleStart DateTime?
+  toScheduleStart   DateTime?
+  fromScheduleEnd   DateTime?
+  toScheduleEnd     DateTime?
+  fromPlanId      String?
+  toPlanId        String?
+  
+  prorateAmount   Float    @default(0)
+  reason          String?
+  
+  createdAt       DateTime @default(now())
+
+  @@index([enrollmentId])
+  @@index([changeType])
+}
+
+model AcademyFreeze {
+  id              String     @id @default(uuid())
+  enrollmentId    String
+  enrollment      AcademyEnrollment @relation(fields: [enrollmentId], references: [id])
+  
+  reason          String     // Licencia médica, etc.
+  status          FreezeStatus @default(PENDING)
+  
+  startDate       DateTime
+  endDate         DateTime
+  totalDays       Int
+  consumedDays    Int        @default(0)
+  
+  approvedBy      String?
+  approvedAt      DateTime?
+  
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([enrollmentId])
+  @@index([status])
+}
+
+// ============================================
+// ASISTENCIA
+// ============================================
+
+model Attendance {
+  id              String           @id @default(uuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id])
+  
+  checkIn         DateTime
+  checkOut        DateTime?
+  
+  method          String           @default("BARCODE") // BARCODE, MANUAL
+  verifiedBy      String?          // Usuario que verificó registro manual
+  
+  // Para personal/profesores - cálculo con políticas
+  expectedStart   DateTime?
+  expectedEnd     DateTime?
+  hoursRegistered Float            @default(0)
+  hoursExpected   Float            @default(0)
+  hoursToPay      Float            @default(0)
+  lateMinutes     Int              @default(0)
+  extraMinutes    Int              @default(0)
+  policyApplied   String?
+  
+  notes           String?
+  
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([checkIn])
+  @@index([checkOut])
+}
+
+model AcademyAttendance {
+  id              String           @id @default(uuid())
+  enrollmentId    String
+  enrollment      AcademyEnrollment @relation(fields: [enrollmentId], references: [id])
+  
+  groupId         String
+  group           AcademyGroup     @relation(fields: [groupId], references: [id])
+  
+  date            DateTime         @db.Date
+  checkIn         DateTime
+  checkOut        DateTime?
+  
+  method          String           @default("BARCODE")
+  withinSchedule  Boolean          @default(true)
+  lateMinutes     Int              @default(0)
+  
+  status          AttendanceStatus @default(PRESENT)
+  
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([enrollmentId])
+  @@index([groupId])
+  @@index([date])
+}
+
+// ============================================
+// TURNOS Y PAGOS
+// ============================================
+
+model AcademyShift {
+  id              String     @id @default(uuid())
+  shiftNumber     Int        @unique @default(autoincrement())
+  
+  status          ShiftStatus @default(CLOSED)
+  
+  openingAmount   Float      @default(0)
+  openedAt        DateTime?
+  openedBy        String?
+  opener          User?      @relation("ShiftCreator", fields: [openedBy], references: [id])
+  
+  closingAmount   Float?
+  closedAt        DateTime?
+  closedBy        String?
+  closer          User?      @relation("ShiftCloser", fields: [closedBy], references: [id])
+  
+  expectedCash    Float?     // opening + payments - withdrawals
+  actualCash      Float?
+  discrepancy     Float?
+  
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  payments        AcademyPayment[]
+  withdrawals     AcademyWithdrawal[]
+
+  @@index([status])
+  @@index([shiftNumber])
+}
+
+model AcademyPayment {
+  id                  String   @id @default(uuid())
+  enrollmentId        String
+  enrollment          AcademyEnrollment @relation(fields: [enrollmentId], references: [id])
+  
+  shiftId             String?
+  shift               AcademyShift? @relation(fields: [shiftId], references: [id])
+  
+  amount              Float
+  originalAmount      Float
+  discountAmount      Float    @default(0)
+  discountReason      String?  // Antigüedad, promoción, etc.
+  
+  paymentMethod       String   // CASH, CARD, TRANSFER
+  reference           String?  // Número de transferencia/recibo
+  
+  isPaid              Boolean  @default(true)
+  paidAt              DateTime @default(now())
+  
+  receiptGenerated    Boolean  @default(false)
+  receiptPath         String?
+  idempotencyKey      String   @unique // Para evitar dobles cobros
+  
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  deletedAt           DateTime?
+
+  @@index([enrollmentId])
+  @@index([shiftId])
+  @@index([paidAt])
+  @@index([idempotencyKey])
+}
+
+model AcademyWithdrawal {
+  id              String     @id @default(uuid())
+  shiftId         String
+  shift           AcademyShift @relation(fields: [shiftId], references: [id])
+  
+  amount          Float
+  reason          String
+  category        String?    // Gastos menores, retiros, etc.
+  
+  createdAt       DateTime   @default(now())
+
+  @@index([shiftId])
+}
+
+// ============================================
+// COSTOS OPERATIVOS
+// ============================================
+
+model OperationalExpense {
+  id              String   @id @default(uuid())
+  category        String   // Agua, luz, mantenimiento, químicos, alquiler
+  description     String
+  amount          Float
+  paymentMethod   String?
+  reference       String?
+  
+  paidBy          String?
+  paidByUser      User?    @relation(fields: [paidBy], references: [id])
+  
+  expenseDate     DateTime @default(now())
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  @@index([category])
+  @@index([expenseDate])
+}
+
+// ============================================
+// HORARIOS DE PERSONAL/PROFESORES
+// ============================================
+
+model TimeBlock {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  
+  dayOfWeek       Int      // 0-6
+  startTime       DateTime // Solo hora
+  endTime         DateTime // Solo hora
+  groupId         String?  // Si es profesor, grupo asignado
+  
+  isActive        Boolean  @default(true)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  @@index([userId])
+  @@index([dayOfWeek])
+}
+
+// ============================================
+// SETTINGS - Plantillas de Mensajes
+// ============================================
+
+model MessageTemplate {
+  id              String   @id @default(uuid())
+  code            String   @unique // BIRTHDAY_DAY, BIRTHDAY_WEEK, OVERDUE, etc.
+  name            String
+  message         String   // Con placeholders: {name}, {age}, {group}, {days}
+  isActive        Boolean  @default(true)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([code])
+}
+
+// ============================================
+// AUDITORÍA (Opcional - se puede hacer con interceptor)
+// ============================================
+
+model AuditLog {
+  id              String   @id @default(uuid())
+  action          String   // CREATE, UPDATE, DELETE
+  entity          String   // Nombre del modelo
+  entityId        String
+  userId          String?
+  changes         Json?    // Cambios realizados
+  ipAddress       String?
+  
+  createdAt       DateTime @default(now())
+
+  @@index([entity])
+  @@index([entityId])
+  @@index([createdAt])
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@academy/database",
+  "version": "1.0.0",
+  "description": "Prisma ORM y migraciones para Academia de Natación",
+  "main": "index.js",
+  "scripts": {
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "ts-node prisma/seed/seed.ts",
+    "db:studio": "prisma studio",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.9.0",
+    "bcryptjs": "^2.4.3"
+  },
+  "devDependencies": {
+    "prisma": "^5.9.0",
+    "typescript": "^5.4.0",
+    "ts-node": "^10.9.2",
+    "@types/node": "^20.11.0",
+    "@types/bcryptjs": "^2.4.6"
+  }
+}

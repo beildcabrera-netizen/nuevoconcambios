@@ -1,0 +1,44 @@
+```
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+.nuxt/
+public/dist/
+
+# TypeScript
+*.tsbuildinfo
+*.js.map
+*.ts.map
+
+# Database
+prisma/migrations/
+*.db
+*.db-journal
+
+# Environment variables
+.env.local
+.env.production
+.env.development
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Coverage
+coverage/
+.nyc_output/
+```
