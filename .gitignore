@@ -1,44 +1,43 @@
 ```
 # Dependencies
 node_modules/
-.pnpm-store/
 
-# Build outputs
+# Build artifacts
 dist/
 build/
-.next/
-.nuxt/
-public/dist/
+target/
 
-# TypeScript
-*.tsbuildinfo
-*.js.map
-*.ts.map
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
 
-# Database
-prisma/migrations/
-*.db
-*.db-journal
-
-# Environment variables
+# Virtual environments
+venv/
+.venv/
+.env
 .env.local
-.env.production
-.env.development
+.env.*
 
-# Logs
-*.log
-
-# OS generated files
-.DS_Store
-Thumbs.db
-
-# IDE
+# IDE files
 .vscode/
 .idea/
 *.swp
 *.swo
 
+# Logs
+*.log
+
 # Coverage
 coverage/
-.nyc_output/
+htmlcov/
+.coverage
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
 ```
